@@ -32,7 +32,7 @@ import (
 // than adding another, so repeated calls don't slow down lookups on the returned context.
 func WithParams[K ~string, V ~string](parent context.Context, input map[K]V) context.Context {
 	if parent == nil {
-		panic("cannot create context from nil parent")
+		parent = context.Background()
 	}
 
 	base := parent

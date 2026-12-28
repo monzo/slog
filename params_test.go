@@ -119,11 +119,12 @@ func Test_WithParams(t *testing.T) {
 		assert.Equal(t, context.Canceled, child.Err())
 	})
 
-	t.Run("panics on a nil parent", func(t *testing.T) {
+	t.Run("a nil parent works like context.Background", func(t *testing.T) {
 		var nilCtx context.Context
-		assert.Panics(t, func() {
-			WithParam(nilCtx, "key", "value")
-		})
+		ctx := WithParam(nilCtx, "key", "value")
+		assert.Equal(t, map[string]string{"key": "value"}, Params(ctx))
+		assert.Nil(t, ctx.Done())
+		assert.NoError(t, ctx.Err())
 	})
 }
 
