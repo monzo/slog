@@ -37,7 +37,7 @@ func WithParams[K ~string, V ~string](parent context.Context, input map[K]V) con
 
 	base := parent
 	var p params
-	if parentParams, ok := parent.(*paramsContext); ok {
+	if parentParams, ok := parent.(*slogParamsContext); ok {
 		// The new layer already holds the parent's params, so skip the parent's layer
 		base = parentParams.Context
 		p = parentParams.node.mergedParams
@@ -50,7 +50,7 @@ func WithParams[K ~string, V ~string](parent context.Context, input map[K]V) con
 	for k, v := range input {
 		p = p.Set(string(k), string(v))
 	}
-	return &paramsContext{
+	return &slogParamsContext{
 		Context: base,
 		node:    &paramNode{mergedParams: p},
 	}
@@ -94,13 +94,13 @@ type paramNode struct {
 
 type contextKeyParamNode struct{}
 
-// paramsContext is used instead of context.WithValue so that WithParams can see the context below a params layer.
-type paramsContext struct {
+// slogParamsContext is used instead of context.WithValue so that WithParams can see the context below a params layer.
+type slogParamsContext struct {
 	context.Context
 	node *paramNode
 }
 
-func (c *paramsContext) Value(key any) any {
+func (c *slogParamsContext) Value(key any) any {
 	if _, ok := key.(contextKeyParamNode); ok {
 		return c.node
 	}

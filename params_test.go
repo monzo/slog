@@ -82,7 +82,7 @@ func Test_WithParams(t *testing.T) {
 			ctx = WithParam(ctx, "item_id", strconv.Itoa(i))
 		}
 
-		paramsCtx, ok := ctx.(*paramsContext)
+		paramsCtx, ok := ctx.(*slogParamsContext)
 		require.True(t, ok)
 		assert.Equal(t, base, paramsCtx.Context)
 		assert.Equal(t, map[string]string{"item_id": "2"}, Params(ctx))
