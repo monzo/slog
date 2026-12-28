@@ -2,7 +2,9 @@ package slog
 
 import (
 	"context"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,7 +74,60 @@ func Test_WithParams(t *testing.T) {
 		assert.Equal(t, map[string]string{"val1": "val2"}, Params(ctx2))
 		assert.Equal(t, map[string]string{"val1": "val2"}, Params(ctx3))
 	})
+
+	t.Run("repeated calls replace the params layer", func(t *testing.T) {
+		base := context.WithValue(context.Background(), testKey{}, "value")
+		ctx := base
+		for i := 0; i < 3; i++ {
+			ctx = WithParam(ctx, "item_id", strconv.Itoa(i))
+		}
+
+		paramsCtx, ok := ctx.(*paramsContext)
+		require.True(t, ok)
+		assert.Equal(t, base, paramsCtx.Context)
+		assert.Equal(t, map[string]string{"item_id": "2"}, Params(ctx))
+		assert.Equal(t, "value", ctx.Value(testKey{}))
+	})
+
+	t.Run("values set between calls are kept", func(t *testing.T) {
+		ctx1 := WithParam(context.Background(), "key1", "value1")
+		ctx2 := context.WithValue(ctx1, testKey{}, "value")
+		ctx3 := WithParam(ctx2, "key2", "value2")
+		assert.Equal(t, map[string]string{"key1": "value1"}, Params(ctx1))
+		assert.Equal(t, map[string]string{"key1": "value1", "key2": "value2"}, Params(ctx3))
+		assert.Equal(t, "value", ctx3.Value(testKey{}))
+	})
+
+	t.Run("cancellation and deadlines pass through", func(t *testing.T) {
+		deadline := time.Now().Add(time.Hour)
+		parent, cancel := context.WithDeadline(context.Background(), deadline)
+		ctx := WithParam(WithParam(parent, "key1", "value1"), "key2", "value2")
+		child, cancelChild := context.WithCancel(ctx)
+		defer cancelChild()
+
+		gotDeadline, ok := ctx.Deadline()
+		require.True(t, ok)
+		assert.Equal(t, deadline, gotDeadline)
+
+		cancel()
+		select {
+		case <-child.Done():
+		case <-time.After(time.Second):
+			t.Fatal("child context wasn't cancelled with its parent")
+		}
+		assert.Equal(t, context.Canceled, ctx.Err())
+		assert.Equal(t, context.Canceled, child.Err())
+	})
+
+	t.Run("panics on a nil parent", func(t *testing.T) {
+		var nilCtx context.Context
+		assert.Panics(t, func() {
+			WithParam(nilCtx, "key", "value")
+		})
+	})
 }
+
+type testKey struct{}
 
 func Benchmark_WithParams(b *testing.B) {
 	ctx := context.Background()
@@ -119,5 +174,16 @@ func Benchmark_Params_Cached(b *testing.B) {
 
 	for i := 0; i < b.N; i++ {
 		_ = Params(ctx)
+	}
+}
+
+func Benchmark_WithParamInLoop(b *testing.B) {
+	base := context.WithValue(context.Background(), testKey{}, "value")
+	for i := 0; i < b.N; i++ {
+		ctx := base
+		for j := 0; j < 500; j++ {
+			ctx = WithParam(ctx, "item_id", "item")
+			_ = ctx.Value(testKey{})
+		}
 	}
 }

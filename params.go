@@ -27,9 +27,21 @@ import (
 // We copy the contents of the map into an internal structure here, so while it
 // is safe to modify the map after being passed in, any changes won't be visible
 // to successive slog calls.
+//
+// Calling WithParams or WithParam on a context that WithParams returned replaces that context's params layer rather
+// than adding another, so repeated calls don't slow down lookups on the returned context.
 func WithParams[K ~string, V ~string](parent context.Context, input map[K]V) context.Context {
+	if parent == nil {
+		panic("cannot create context from nil parent")
+	}
+
+	base := parent
 	var p params
-	if node := paramNodeFromContext(parent); node != nil {
+	if parentParams, ok := parent.(*paramsContext); ok {
+		// The new layer already holds the parent's params, so skip the parent's layer
+		base = parentParams.Context
+		p = parentParams.node.mergedParams
+	} else if node := paramNodeFromContext(parent); node != nil {
 		p = node.mergedParams
 	} else {
 		p = immutable.NewMap[string, string](nil)
@@ -38,9 +50,10 @@ func WithParams[K ~string, V ~string](parent context.Context, input map[K]V) con
 	for k, v := range input {
 		p = p.Set(string(k), string(v))
 	}
-	return context.WithValue(parent, contextKeyParamNode{}, &paramNode{
-		mergedParams: p,
-	})
+	return &paramsContext{
+		Context: base,
+		node:    &paramNode{mergedParams: p},
+	}
 }
 
 // WithParam is shorthand for calling WithParams with a single key-value pair.
@@ -80,6 +93,19 @@ type paramNode struct {
 }
 
 type contextKeyParamNode struct{}
+
+// paramsContext is used instead of context.WithValue so that WithParams can see the context below a params layer.
+type paramsContext struct {
+	context.Context
+	node *paramNode
+}
+
+func (c *paramsContext) Value(key any) any {
+	if _, ok := key.(contextKeyParamNode); ok {
+		return c.node
+	}
+	return c.Context.Value(key)
+}
 
 func paramNodeFromContext(ctx context.Context) *paramNode {
 	if ctx == nil {
